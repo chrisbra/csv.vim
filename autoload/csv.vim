@@ -1902,8 +1902,8 @@ fu! csv#ProcessFieldValue(field) "{{{3
     let a = a:field
     if !exists("b:csv_fixed_width")
         try
-            " strip leading whitespace
-            if (a =~ '\s\+'. b:delimiter . '$')
+            " Strip leading whitespace, but keep alignment padding in empty fields
+            if a =~ '\s\+' . b:delimiter . '$' && a !~ '^\s*' . b:delimiter . '$'
                 let b = split(a, '^\s\+\ze[^' . b:delimiter. ']\+')[0]
             else
                 let b = a
@@ -1913,20 +1913,8 @@ fu! csv#ProcessFieldValue(field) "{{{3
             let b = a
         endtry
 
-        " strip trailing delimiter
-        try
-            let a = split(b, b:delimiter . '$')[0]
-        catch /^Vim\%((\a\+)\)\=:E684/
-            let a = b
-        endtry
-
-        if a == b:delimiter
-            try
-                let a=repeat(' ', csv#ColWidth(col, line('$'), 1))
-            catch
-                " no-op
-            endtry
-        endif
+        " Strip the trailing delimiter even when it is the entire field
+        let a = substitute(b, b:delimiter . '$', '', '')
     endif
     return a
 endfu
