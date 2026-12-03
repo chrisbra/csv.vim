@@ -2,8 +2,7 @@ SCRIPT=ftplugin/csv.vim
 DOC=doc/ft-csv.txt
 PLUGIN=csv
 VERSION=$(shell sed -n '/Version:/{s/^.*\(\S\.\S\+\)$$/\1/;p}' $(SCRIPT))
-.PHONY : csv.vmb csv
-
+.PHONY : csv.vmb csv test
 
 all: vimball
 
@@ -38,3 +37,13 @@ csv:
 	perl -i -pne 'if (/Last Change:/) {s/(:\s+).*\n$$/sprintf(": %s", `date -R`)/e}' ${SCRIPT}
 	perl -i -pne 'if (/Last Change:/) {s/(:\s+).*\n$$/sprintf(": %s", `LC_TIME=C date +"%a, %d %b %Y"`)/e}' ${DOC}
 	perl -i.orig -pne 'if (/Version:/) {s/\.(\d+).*/sprintf(".%d", 1+$$1)/e}' ${DOC}
+
+test:
+	@for test in test/*.vim; do \
+		echo "Running $$test"; \
+		rm -f test/errors.log; \
+		vim -Nu NONE -i NONE -n -es -S "$$test" || { \
+			cat test/errors.log 2>/dev/null || true; \
+			exit 1; \
+		}; \
+	done

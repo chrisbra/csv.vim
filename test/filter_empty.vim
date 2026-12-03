@@ -1,4 +1,4 @@
-" Run from the project root: vim -Nu NONE -n -es -S test/filter_empty.vim
+" Run from the project root: make test
 set nocompatible
 set runtimepath^=.
 filetype plugin on
@@ -32,9 +32,7 @@ execute "normal \<CR>"
 call assert_equal([1, 2, 3], s:visible())
 
 if !empty(v:errors)
-    for err in v:errors
-        echomsg err
-    endfor
+    call writefile(v:errors, 'test/errors.log')
     cquit
 endif
 qa!
