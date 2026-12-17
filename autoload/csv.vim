@@ -160,6 +160,10 @@ fu! csv#Init(start, end, ...) "{{{3
       silent do Syntax
     endif
     unlet! b:csv_start b:csv_end
+    
+    if !exists("b:undo_ftplugin")
+        let b:undo_ftplugin = ''
+    endif
 
     " Remove configuration variables
     let b:undo_ftplugin .=  "| unlet! b:delimiter b:col"
