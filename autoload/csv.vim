@@ -198,18 +198,20 @@ fu! csv#LocalSettings(type) "{{{3
         endif
 
     elseif a:type == 'fold'
-        let s:fdt = &l:fdt
-        let s:fcs = &l:fcs
+        if !exists("b:csv_fold_save")
+            let b:csv_fold_save = [&l:fdt, &l:fcs]
+        endif
 
         if a:type == 'fold'
             " Be sure to also fold away single screen lines
             setl fen fdm=expr
             setl fdl=0 fml=0 fdc=2
             if !get(g:, 'csv_disable_fdt',0)
-                let &l:foldtext=strlen(v:folddashes) . ' lines hidden'
-                let &fcs=substitute(&fcs, 'fold:.,', '', '')
+                let &l:foldtext = '(v:foldend - v:foldstart + 1) . " lines hidden"'
+                let &l:fcs=substitute(&fcs, 'fold:.,', '', '')
                 if !exists("b:csv_did_foldsettings")
-                    let b:undo_ftplugin .= printf("|set fdt<|setl fcs=%s", escape(s:fcs, '\\| '))
+                    let b:undo_ftplugin .= printf("|setl fdt<|setl fcs=%s|unlet! b:csv_fold_save",
+                        \ escape(b:csv_fold_save[1], '\\| '))
                 endif
             endif
             if !exists("b:csv_did_foldsettings")
@@ -334,7 +336,16 @@ fu! csv#SearchColumn(arg) "{{{3
         call csv#Warn("There exists no column " . colnr)
         return 1
     endif
-    let @/ = csv#GetPat(colnr, maxcolnr, '\%(.\{-\}'.pat. '\)', 1)
+    if exists("b:csv_fixed_width_cols")
+        let prefix = '.\{-}'
+    else
+        " Text in front of the match, must not contain the delimiter,
+        " unless it is inside a quoted field
+        let prefix = '\%(\%(\%(^\|' . b:delimiter . '\)\@<=' .
+            \ (b:delimiter !~ '\s' ? '\s*' : '') . '"\%([^"]\|""\)\{-}\)\|' .
+            \ '[^' . b:delimiter . ']\{-}\)'
+    endif
+    let @/ = csv#GetPat(colnr, maxcolnr, '\%('. prefix. pat. '\)', 1)
     try
         " force redraw, so that the search pattern isn't shown
         exe "norm! n\<c-l>"
@@ -687,6 +698,9 @@ fu! csv#ArrangeCol(first, last, bang, limit, ...) range "{{{3
     endif
     " Force recalculation of Column width
     let row = exists("a:1") && !empty(a:1) ? a:1 : line('$')
+    if !a:bang && a:limit > -1 && a:limit < getfsize(fnamemodify(bufname(''), ':p'))
+        return
+    endif
     if a:bang || !empty(row)
         if a:bang && exists("b:col_width")
           " Unarrange, so that if csv_arrange_align has changed
@@ -695,8 +709,6 @@ fu! csv#ArrangeCol(first, last, bang, limit, ...) range "{{{3
         endif
         " Force recalculating the Column width
         unlet! b:csv_list b:col_width
-    elseif a:limit > -1 && a:limit < getfsize(fnamemodify(bufname(''), ':p'))
-        return
     endif
 
     let first = a:first
@@ -859,7 +871,7 @@ fu! csv#Columnize(field) "{{{3
     let width = get(b:col_width, colnr, 20)
     let align = 'r'
     if exists('b:csv_arrange_align') || exists('g:csv_arrange_align')
-        let align=get(b:, 'csv_arrange_align', g:csv_arrange_align)
+        let align=get(b:, 'csv_arrange_align', get(g:, 'csv_arrange_align', ''))
         let indx=match(align, '\*')
         if indx > 0
             let align = align[0:(indx-1)]. repeat(align[indx-1], len(b:col_width)-indx)
@@ -872,8 +884,11 @@ fu! csv#Columnize(field) "{{{3
         endtry
     endif
     if ((align isnot? 'r' && align isnot? 'l' &&
-       \ align isnot? 'c' && align isnot? '.') || get(b:, 'csv_arrange_leftalign', 0))
+       \ align isnot? 'c' && align isnot? '.'))
        let align = 'r'
+    endif
+    if get(b:, 'csv_arrange_leftalign', 0)
+        let align = 'l'
     endif
     call csv#ProgressBar(s:count,s:max)
 
@@ -881,9 +896,9 @@ fu! csv#Columnize(field) "{{{3
     let has_delimiter = (a:field[-1:] is? b:delimiter)
     if align is? 'l'
         " left-align content
-        return printf("%-*S%s", width-1,
-            \ (has_delimiter ? a:field[:-2] : a:field),
-            \ (has_delimiter ? b:delimiter : ' '))
+        return has_delimiter ?
+            \ printf("%-*S%s", width-1, a:field[:-2], b:delimiter) :
+            \ printf("%-*S", width, a:field)
     elseif align is? 'c'
         " center the column
         let t = width - len(split(a:field, '\zs'))
@@ -899,7 +914,7 @@ fu! csv#Columnize(field) "{{{3
         if get(s:decimal_column, colnr, 0) == 0
             call csv#CheckHeaderLine()
             call csv#NumberFormat()
-            let data = csv#CopyCol('', colnr+1, '', 0)[s:csv_fold_headerline : -1]
+            let data = csv#CopyCol('', colnr+1, '', 1)
             let pat1 = escape(s:nr_format[1], '.').'\zs[^'.s:nr_format[1].']*\ze'.
                         \ (has_delimiter ? b:delimiter : '').'$'
             let pat2 = '\d\+\ze\%(\%('.escape(s:nr_format[1], '.'). '\d\+\)\|'.
@@ -1007,7 +1022,7 @@ fu! csv#SplitHeaderLine(lines, bang, hor) "{{{3
         let _sbo = &sbo
         let a = []
         let b=b:col
-        let bufnr = bufnr('.')
+        let bufnr = bufnr('%')
         if a:hor
             setl scrollopt=hor scrollbind cursorbind
             let _fdc = &l:fdc
@@ -1121,6 +1136,27 @@ fu! csv#MoveCol(forward, line, ...) "{{{3
         call search(b:col, 'bc', line('.'))
     endif
     let spos=getpos('.')[2]
+
+    if a:forward == -1 && a:0 && a:1 && !exists("b:csv_fixed_width_cols")
+        " H: stop at the content and then at the start of each field
+        let fields = split(getline('.'), b:col. '\zs')
+        let start = 1
+        let target = 1
+        for i in range(len(fields))
+            let content = start + len(matchstr(fields[i], '^\s*\ze\S'))
+            if i + 1 == colnr
+                if cpos > start && cpos <= content
+                    let target = start
+                endif
+                break
+            elseif i + 1 == colnr - v:count1
+                let target = content
+            endif
+            let start += len(fields[i])
+        endfor
+        call cursor(line('.'), target)
+        return
+    endif
 
     " Check for valid column
     " a:forward == 1 : search next col
@@ -1252,11 +1288,12 @@ fu! csv#Sort(bang, line1, line2, colnr) range "{{{3
     call csv#CheckHeaderLine()
     let line1 = a:line1
     let line2 = a:line2
+    " don't sort the header
     if line1 <= s:csv_fold_headerline
-      let line1 += s:csv_fold_headerline
+      let line1 = s:csv_fold_headerline + 1
     endif
-    if line2 <= s:csv_fold_headerline
-      let line2 += s:csv_fold_headerline
+    if line1 > line2
+      return
     endif
     let col = (empty(a:colnr) || a:colnr !~? '\d\+[nixo]\?') ? csv#WColumn() : a:colnr+0
     if col != 1
@@ -1272,8 +1309,9 @@ fu! csv#Sort(bang, line1, line2, colnr) range "{{{3
         \' r'. flag. ' /' . pat . '/'
     call winrestview(wsv)
 endfun
-fu! csv#CopyCol(reg, col, cnt, bang) "{{{3
+fu! csv#CopyCol(reg, col, cnt, bang, ...) "{{{3
     " Return Specified Column into register reg
+    " a:1 and a:2: optional first and last line
     let col = a:col == "0" ? csv#WColumn() : a:col+0
     let mcol = csv#MaxColumns()
     if col == '$' || col > mcol
@@ -1286,8 +1324,9 @@ fu! csv#CopyCol(reg, col, cnt, bang) "{{{3
         let cnt_cols = col + a:cnt - 1
     endif
     let a = []
-		let first = 1
-		call csv#CheckHeaderLine()
+    let first = get(a:000, 0, 1)
+    let last = get(a:000, 1, line('$'))
+    call csv#CheckHeaderLine()
     if a:bang && first <= s:csv_fold_headerline
         " don't take the header line into consideration
         let first = s:csv_fold_headerline + 1
@@ -1295,9 +1334,9 @@ fu! csv#CopyCol(reg, col, cnt, bang) "{{{3
 
     " Don't get lines, that are currently filtered away
     if !exists("b:csv_filter") || empty(b:csv_filter)
-        let a=getline(first, '$')
+        let a=getline(first, last)
     else
-        for line in range(first, line('$'))
+        for line in first > last ? [] : range(first, last)
             if foldlevel(line)
                 continue
             else
@@ -1314,9 +1353,11 @@ fu! csv#CopyCol(reg, col, cnt, bang) "{{{3
     if !exists("b:csv_fixed_width_cols")
         call map(a, 'split(v:val, ''^'' . b:col . ''\zs'')[col-1:cnt_cols]')
     else
-        call map(a, 'matchstr(v:val, csv#GetColPat(col, 0)).*csv#GetColPat(col+cnt_cols, 0)')
+        let cols = range(col, cnt_cols + 1)
+        call map(a, {_, v -> join(map(copy(cols),
+            \ {_, c -> matchstr(v, csv#GetColPat(c, 0))}), '')})
     endif
-    if type(a[0]) == type([])
+    if !empty(a) && type(a[0]) == type([])
         call map(a, 'join(v:val, "")')
     endif
     if a:reg =~ '[-"0-9a-zA-Z*+]'
@@ -1427,11 +1468,13 @@ fu! csv#DupColumn(start, stop, ...) range "{{{3
             continue
         endif
         let fields = split(getline(i), b:col.'\zs')
-        if add_delim && fields[-1][:-1] isnot b:delimiter
+        let field = fields[pos]
+        if add_delim && field[-1:] isnot# b:delimiter
             " Need to add a delimiter
-            let fields[pos] .= b:delimiter
+            let field .= b:delimiter
         endif
-        let fields = fields[0:pos] + repeat([fields[pos]], cnt) + fields[pos+1:-1]
+        " insert in front, so that the last field stays without delimiter
+        call extend(fields, repeat([field], cnt), pos)
         call setline(i, join(fields, ''))
     endfor
     call winrestview(wsv)
@@ -1556,6 +1599,10 @@ fu! csv#AvgColumn(list) "{{{3
             let sum += str2float(nr)
             let cnt += 1
         endfor
+        if cnt == 0
+            let b:csv_result = '0'
+            return 0.0
+        endif
         let b:csv_result = printf("%.2f", sum/cnt)
         return sum/cnt
     endif
@@ -1576,6 +1623,10 @@ fu! csv#VarianceColumn(list, is_population) "{{{3
             let sum += pow((nr-avg), 2)
             let cnt += 1
         endfor
+        if cnt == 0
+            let b:csv_result = 0.0
+            return 0.0
+        endif
         if(a:is_population == 0)
             let cnt = cnt-1
         endif
@@ -1754,18 +1805,17 @@ fu! csv#DoForEachColumn(start, stop, bang) range "{{{3
           " Filter out folded lines (from dynamic filter)
           continue
         endif
-        let t = g:csv_convert
         let line = getline(item)
         if b:csv_cmt!=['',''] && line =~ '^\s*\V'. escape(b:csv_cmt[0], '\\')
             " Filter comments out
             call add(result, line)
             continue
         endif
-        let context = split(g:csv_convert, '%s')
-        let columns = len(context)
+        let context = split(g:csv_convert, '%s', 1)
+        let columns = len(context) - 1
         if columns > csv#MaxColumns()
             let columns = csv#MaxColumns()
-        elseif columns == 1
+        elseif columns == 0
             call csv#Warn("No Columns defined in your g:csv_convert variable, Aborting")
             return
         endif
@@ -1782,9 +1832,14 @@ fu! csv#DoForEachColumn(start, stop, bang) range "{{{3
                 call add(fields, matchstr(line, csv#GetColPat(j,0)))
             endfor
         endif
+        let t = context[0]
         for j in range(1, columns, 1)
-            let t=substitute(t, '%s', get(fields, j-1, ''), '')
+            let t .= get(fields, j-1, '') . context[j]
         endfor
+        if len(context) > columns + 1
+            " more placeholders than columns
+            let t .= '%s' . join(context[columns+1:], '%s')
+        endif
         call add(result, t)
     endfor
 
@@ -1943,8 +1998,8 @@ fu! csv#OutputFilters(bang) "{{{3
                 if s:csv_fold_headerline
                     echo printf("%02d\t% 2s\t%02d\t%10.10s\t%s",
                         \ item.id, (item.match ? '+' : '-'), item.col,
-                        \ substitute(csv#GetColumn(1, item.col, 0),
-                        \ b:col.'$', '', ''), item.orig)
+                        \ substitute(csv#GetColumn(s:csv_fold_headerline, item.col, 1),
+                        \ b:delimiter.'$', '', ''), item.orig)
                 else
                     echo printf("%02d\t% 2s\t%02d\t%s",
                         \ item.id, (item.match ? '+' : '-'),
@@ -1999,8 +2054,9 @@ fu! csv#RemoveLastItem(count) "{{{3
 endfu
 fu! csv#DisableFolding() "{{{3
     setl nofen fdm=manual fdc=0 fdl=0
-    if !get(g:, 'csv_disable_fdt',0) && exists("s:fdt") && exists("s:fcs")
-        exe printf("setl fdt=%s fcs=%s", s:fdt, escape(s:fcs, '\\|'))
+    if exists("b:csv_fold_save")
+        let [&l:fdt, &l:fcs] = b:csv_fold_save
+        unlet b:csv_fold_save
     endif
 endfu
 fu! csv#NumberFormat() "{{{3
@@ -2038,7 +2094,7 @@ fu! csv#AnalyzeColumn(...) "{{{3
 
     " Initialize csv#fold_headerline
     call csv#CheckHeaderLine()
-    let data = csv#CopyCol('', colnr, '', 0)[s:csv_fold_headerline : -1]
+    let data = csv#CopyCol('', colnr, '', 1)
     let qty = len(data)
     let res = {}
     for item in data
@@ -2199,7 +2255,7 @@ fu! csv#InitCSVFixedWidth() "{{{3
     redraw!
 endfu
 fu! csv#NewRecord(line1, line2, count) "{{{3
-    if a:count =~ "\D"
+    if a:count =~ '\D'
         call csv#Warn("Invalid count specified")
         return
     endif
@@ -2228,7 +2284,8 @@ fu! csv#NewRecord(line1, line2, count) "{{{3
     for item in range(cnt)
         call add(line, record)
     endfor
-    for nr in range(a:line1, a:line2)
+    " start at the end, so that the line numbers stay valid
+    for nr in range(a:line2, a:line1, -1)
         call append(nr, line)
     endfor
 endfu
@@ -2251,6 +2308,10 @@ fu! csv#MoveOver(outer) "{{{3
     " or in front of a delimiter
     if matchstr(getline('.'), '.\%'.virtcol('.').'v') != b:delimiter && virtcol('.') > 1
         call csv#MoveCol(-1, line('.'))
+        if csv#WColumn() < cur_field
+            " on the delimiter of the previous field
+            norm! l
+        endif
     endif
 "    if cur_field != csv#WColumn()
         " cursor was at the beginning of the field, and moved back to the
@@ -2386,7 +2447,8 @@ fu! csv#Map(map, name, definition, ...) "{{{3
     endif
 endfu
 fu! csv#LocalCmd(name, definition, args) "{{{3
-    if !exists(':'.a:name)
+    " a value of 1 means, it only matches the start of another command
+    if exists(':'.a:name) != 2
         exe "com! -buffer " a:args a:name a:definition
         let b:undo_ftplugin .= "| sil! delc " . a:name
     endif
@@ -2497,6 +2559,7 @@ fu! csv#DuplicateRows(columnlist) "{{{3
         let content = getline(line)
         " Skip comments
         if csv#ValidComment() && content =~ '^\s*\V'. escape(b:csv_cmt[0], '\\')
+            let line += 1
             continue
         endif
         let cols = split(content, b:col. '\zs')
@@ -2625,6 +2688,7 @@ fu! csv#NrColumns(bang) "{{{3
       catch
           " No column or comment line
           call csv#Warn("No valid CSV Column!")
+          return
       endtry
     echo cols
 endfu
@@ -2658,13 +2722,10 @@ fu! csv#Tabularize(bang, first, last) "{{{3
     let _ma = &l:ma
     setl ma
     let colwidth = 0
-    let adjust_last = 0
     call cursor(a:first,0)
     call csv#CheckHeaderLine()
     let line=a:first
-    if exists("g:csv_table_leftalign")
-        let b:csv_arrange_leftalign = 1
-    endif
+    let leftalign = get(g:, 'csv_table_leftalign', get(b:, 'csv_arrange_leftalign', 0))
     let newlines=[]
     let content=[]
     while line <= a:last
@@ -2688,6 +2749,7 @@ fu! csv#Tabularize(bang, first, last) "{{{3
     new
     call setline(1,content)
     let b:delimiter=delim
+    let b:csv_arrange_leftalign = leftalign
     let csv_highlight_column = get(g:, 'csv_highlight_column', '')
     unlet! g:csv_highlight_column
     call csv#Init(1,line('$'), 1)
@@ -2744,7 +2806,6 @@ fu! csv#Tabularize(bang, first, last) "{{{3
 
     if s:csv_fold_headerline > 0
         call append(1 + s:csv_fold_headerline, marginline)
-        let adjust_last += 1
     endif
     " Syntax will be turned off, so disable this part
     "
@@ -2756,8 +2817,12 @@ fu! csv#Tabularize(bang, first, last) "{{{3
     "ru syntax/csv.vim
 
     if a:bang
-        exe printf('sil %d,%ds/^%s\zs\n/&%s&/e', 1 + s:csv_fold_headerline, line('$') + adjust_last,
-                    \ '[^'.s:td.scol. '][^'.s:td.hbar.'].*', marginline)
+        " Separate all data rows, the first line is the top margin, the last
+        " line the bottom margin
+        let first = s:csv_fold_headerline > 0 ? s:csv_fold_headerline + 3 : 2
+        for lnum in range(line('$') - 2, first, -1)
+            call append(lnum, marginline)
+        endfor
     endif
 
     syn clear
@@ -2982,16 +3047,9 @@ fu! csv#EvalColumn(nr, func, first, last, ...) range "{{{3
         let col = 1
     endif
 
-    let start = a:first - 1
-    let stop  = a:last  - 1
-
-    if a:first <= s:csv_fold_headerline
-        " don't take the header line into consideration
-        let start += s:csv_fold_headerline
-        let stop  += s:csv_fold_headerline
-    endif
-
-    let column = csv#CopyCol('', col, '', 0)[start : stop]
+    " don't take the header line into consideration
+    let start = max([a:first, s:csv_fold_headerline + 1])
+    let column = csv#CopyCol('', col, '', 0, start, a:last)
     let column = csv#GetCells(column)
     " Delete empty values
     " Leave this up to the function that does something
@@ -3145,7 +3203,12 @@ fu! CSVSum(col, fmt, first, last) "{{{3
     if empty(last)
         let last = line('$')
     endif
-    return csv#EvalColumn(a:col, 'csv#SumColumn', first, last)
+    return csv#EvalColumn(a:col . ' ' . a:fmt, 'csv#SumColumn', first, last)
+endfu
+fu! CSVAvg(col, fmt, first, last) "{{{3
+    let first = empty(a:first) ? 1 : a:first
+    let last  = empty(a:last) ? line('$') : a:last
+    return csv#EvalColumn(a:col . ' ' . a:fmt, 'csv#AvgColumn', first, last)
 endfu
 fu! CSVMax(col, fmt, first, last) "{{{3
     let first = a:first
@@ -3156,7 +3219,7 @@ fu! CSVMax(col, fmt, first, last) "{{{3
     if empty(last)
         let last = line('$')
     endif
-    return csv#EvalColumn(a:col, 'csv#MaxColumn', first, last, 1)
+    return csv#EvalColumn(a:col . ' ' . a:fmt, 'csv#MaxColumn', first, last, 1)
 endfu
 fu! CSVMin(col, fmt, first, last) "{{{3
     let first = a:first
@@ -3167,26 +3230,19 @@ fu! CSVMin(col, fmt, first, last) "{{{3
     if empty(last)
         let last = line('$')
     endif
-    return csv#EvalColumn(a:col, 'csv#MaxColumn', first, last, 0)
+    return csv#EvalColumn(a:col . ' ' . a:fmt, 'csv#MaxColumn', first, last, 0)
 endfu
 fu! CSVCount(col, fmt, first, last, ...) "{{{3
     let first = a:first
     let last  = a:last
-    let distinct = 0
+    let distinct = a:0 && !empty(a:1) ? ' distinct' : ''
     if empty(first)
         let first = 1
     endif
     if empty(last)
         let last = line('$')
     endif
-    if !exists('s:additional')
-      let s:additional = {}
-    endif
-    if exists("a:1") &&  !empty(a:1)
-      let s:additional['distinct'] = 1
-    endif
-    let result=csv#EvalColumn(a:col, 'csv#CountColumn', first, last, distinct)
-    unlet! s:additional['distinct']
+    let result=csv#EvalColumn(a:col . ' ' . a:fmt . distinct, 'csv#CountColumn', first, last)
     return (empty(result) ? 0 : result)
 endfu
 fu! CSVWidth(...) "{{{3
@@ -3212,6 +3268,10 @@ fu! CSVWidth(...) "{{{3
     else
         call csv#CalculateColumnWidth(line('$'), silent)
         let width=map(copy(b:col_width), 'v:val-1')
+        if !empty(width) && getline(max([get(b:, 'csv_headerline', 1), 1]))[-1:] isnot# b:delimiter
+            " no delimiter after the last column
+            let width[-1] += 1
+        endif
     endif
     return width
 endfu

@@ -26,7 +26,13 @@ let b:csv_start = get(g:, 'csv_start', 1)
 let b:csv_end   = get(g:, 'csv_end', line('$'))
 let b:csv_result = ''
 
-call csv#Init(b:csv_start, b:csv_end)
+if expand('%:e') =~? '^\(tsv\|tab\)$' && !exists("g:csv_delim")
+    " always tab separated, no need to detect the delimiter
+    let b:delimiter = "\t"
+    call csv#Init(b:csv_start, b:csv_end, 1)
+else
+    call csv#Init(b:csv_start, b:csv_end)
+endif
 let &cpo = s:cpo_save
 unlet s:cpo_save
 

@@ -1,6 +1,14 @@
 # Changelog 
 
 ## 0.32 (unreleased)
+- `:Header` and `:VHeader` are defined again
+- `:Duplicates` does not hang for files with comments
+- column calculations respect the given range, the header and comments
+- new function `CSVAvg()`; `CSVSum()`, `CSVMax()`, `CSVMin()` and `CSVCount()`
+  respect their format and distinct arguments
+- `H` stops at the content and the start of a field, as documented
+- `*.tsv` and `*.tab` files always use the tab as delimiter
+- add a test suite and fix many smaller bugs found by it
 - do not grow column width on successive ':ArrangeColumn' calls (#146, #160)
 - Correctly use numeric sort with 'N' flag
 - Better documentation for fixedwidth wizard (#190)
