@@ -160,6 +160,16 @@ func Test_highlight_column_follows_cursor()
     call assert_equal('apple,', matchstr(getline(2), getmatches()[0].pattern))
 endfunc
 
+func Test_highlight_column_preserves_block_append()
+    let g:csv_highlight_column = 'y'
+    let g:no_csv_maps = 1
+    call Csv(['abc,1', 'defghi,2', 'j,3'])
+    call Keys("gg0\<C-v>G$")
+    doautocmd CursorMoved
+    call Keys("A,xyz\<Esc>")
+    call assert_equal(['abc,1,xyz', 'defghi,2,xyz', 'j,3,xyz'], Buf())
+endfunc
+
 func Test_Column()
     call Csv(g:test_data)
     call cursor(1, 1)

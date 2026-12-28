@@ -540,7 +540,7 @@ fu! csv#GetDelimiter(first, last, ...) "{{{3
 endfu
 fu! csv#WColumn(...) "{{{3
     " Return on which column the cursor is
-    let _cur = getpos('.')
+    let _view = winsaveview()
     if !exists("b:csv_fixed_width_cols")
         if line('.') > 1 && mode('') != 'n' && empty(getline('.')[0:col('.')-1])
             " in insert mode, get line from above, just in case the current
@@ -578,7 +578,7 @@ fu! csv#WColumn(...) "{{{3
             let j += 1
         endfor
     endif
-    call setpos('.',_cur)
+    call winrestview(_view)
     return ret
 endfu
 fu! csv#ValidComment() "{{{3
