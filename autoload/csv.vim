@@ -327,7 +327,7 @@ fu! csv#SearchColumn(arg) "{{{3
             endif
         endif
     "catch /^Vim\%((\a\+)\)\=:E684/
-    catch /E684/	" catch error index out of bounds
+    catch /E684/        " catch error index out of bounds
         call csv#Warn("Error! Usage :SearchInColumn [<colnr>] /pattern/")
         return 1
     endtry
@@ -476,10 +476,10 @@ fu! csv#HiCol(colnr, bang) "{{{3
 endfu
 fu! csv#GetDelimiter(first, last, ...) "{{{3
     " This depends on the locale. Hopefully it works
-	let lang=v:lang
-	if lang isnot# 'C'
-		sil lang mess C
-	endif
+    let lang=v:lang
+    if lang isnot# 'C'
+        sil lang mess C
+    endif
     if !exists("b:csv_fixed_width_cols")
         let _cur = getpos('.')
         let _s   = @/
@@ -492,7 +492,7 @@ fu! csv#GetDelimiter(first, last, ...) "{{{3
                 let j+=1
             endfor
         else
-            let Delim= {0: ',', 1:  ';', 2: '|', 3: '	', 4: '^', 5: ':'}
+            let Delim= {0: ',', 1:  ';', 2: '|', 3: "\t", 4: '^', 5: ':'}
         endif
         let temp = {}
         let last = a:last > line('$') ? line('$') : a:last
@@ -500,7 +500,7 @@ fu! csv#GetDelimiter(first, last, ...) "{{{3
         " :silent :s does not work with lazyredraw
         let _lz  = &lz
         set nolz
-	" substitute without output when cmdheight=0
+        " substitute without output when cmdheight=0
         let _cmdheight = &cmdheight
         set cmdheight=1
         for i in values(Delim)
@@ -509,7 +509,7 @@ fu! csv#GetDelimiter(first, last, ...) "{{{3
             exe ":silent! :". first. ",". last. 's/\V' . i . "/&/nge"
             redir END
         endfor
-	let &cmdheight = _cmdheight
+        let &cmdheight = _cmdheight
         let &lz = _lz
 
         " convert temp into Delim with numeric counts
@@ -1103,8 +1103,8 @@ fu! csv#SplitHeaderLine(lines, bang, hor) "{{{3
           endif
           setl noscrollbind nocursorbind
           call CSV_CloseBuffer(bufnr('%'))
-        catch /^Vim\%((\a\+)\)\=:E444/	" cannot close last window
-        catch /^Vim\%((\a\+)\)\=:E517/	" buffer already wiped
+        catch /^Vim\%((\a\+)\)\=:E444/  " cannot close last window
+        catch /^Vim\%((\a\+)\)\=:E517/  " buffer already wiped
             " no-op
         finally
           unlet! b:csv_SplitWindow
@@ -2211,7 +2211,7 @@ fu! csv#InitCSVFixedWidth() "{{{3
         elseif char == "\<BS>" || char == 127
             try
                 call remove(Dict, reverse(sort(keys(Dict)))[0])
-            catch /^Vim\%((\a\+)\)\=:E\(\%(716\)\|\%(684\)\)/	" Dict or List empty
+            catch /^Vim\%((\a\+)\)\=:E\(\%(716\)\|\%(684\)\)/   " Dict or List empty
                 break
             endtry
         elseif char == "\<ESC>" || char == 27
@@ -2699,8 +2699,8 @@ fu! csv#Tabularize(bang, first, last) "{{{3
     endif
     let _c = winsaveview()
     " Table delimiter definition "{{{4
-		let use_unicode = &enc =~# 'utf-8' && get(g:, 'csv_table_use_ascii', 0) == 0
-		let s:td = {
+                let use_unicode = &enc =~# 'utf-8' && get(g:, 'csv_table_use_ascii', 0) == 0
+                let s:td = {
             \ 'hbar': (use_unicode ? '─' : '-'),
             \ 'vbar': (use_unicode ? '│' : '|'),
             \ 'scol': (use_unicode ? '├' : '|'),
@@ -3004,7 +3004,7 @@ fu! CSV_CloseBuffer(buffer) "{{{3
         if bufnr((a:buffer)+0) > -1
             exe a:buffer. "bw"
         endif
-    catch /^Vim\%((\a\+)\)\=:E517/	" buffer already wiped
+    catch /^Vim\%((\a\+)\)\=:E517/      " buffer already wiped
     " no-op
     finally
         augroup CSV_QuitPre
