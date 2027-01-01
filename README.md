@@ -1241,7 +1241,7 @@ If you changed the delimiter, you should reinitialize the plugin using
 
 Note: the delimiter will be used to generate a regular expression that matches
 a column. Internally the plugin uses the very-nomagic setting for the
-delimiter, so escaping is not neccessary.
+delimiter, so escaping is not necessary.
 
 If you want to override which delimiters are probed automatically, set the
 `g:csv_delim_test` variable like this:
